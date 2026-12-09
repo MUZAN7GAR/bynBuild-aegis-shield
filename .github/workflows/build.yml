@@ -1,0 +1,49 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.27.4'
+          cache: true
+      - name: Prepare Android platform
+        run: |
+          cp lib/main.dart /tmp/main.dart
+          cp pubspec.yaml /tmp/pubspec.yaml
+          flutter create --platforms=android --org com.aegis --project-name aegis_shield .
+          cp /tmp/main.dart lib/main.dart
+          cp /tmp/pubspec.yaml pubspec.yaml
+          rm -rf test
+          P=android/app/src/main
+          cp native/AndroidManifest.xml $P/AndroidManifest.xml
+          mkdir -p $P/kotlin/com/aegis/aegis_shield
+          cp native/*.kt $P/kotlin/com/aegis/aegis_shield/
+          G=android/app/build.gradle
+          [ -f android/app/build.gradle.kts ] && G=android/app/build.gradle.kts
+          sed -i 's/flutter\.minSdkVersion/26/' $G
+          cat >> $G <<'GRADLE'
+
+dependencies {
+    implementation("com.wireguard.android:tunnel:1.0.20230706")
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
+}
+GRADLE
+      - run: flutter pub get
+      - run: flutter build apk --release --split-per-abi --no-shrink
+      - name: Verify APK exists
+        run: ls -l build/app/outputs/flutter-apk/*-release.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aegis-shield-apk
+          path: build/app/outputs/flutter-apk/*-release.apk
